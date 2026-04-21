@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>لعبة نطق الكلمات العربية المطورة</title>
+    <style>
+        :root {
+            --primary-color: #4CAF50;
+            --secondary-color: #2196F3;
+            --accent-color: #FF9800;
+            --skip-color: #9e9e9e;
+            --error-color: #f44336;
+            --bg-color: #f0f8ff;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg-color);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
+            overflow: hidden;
+        }
+
+        .game-container {
+            background: white;
+            padding: 2rem;
+            border-radius: 30px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.1);
+            text-align: center;
+            width: 90%;
+            max-width: 500px;
+            border: 5px solid #e1f5fe;
+        }
+
+        h1 { color: var(--secondary-color); margin-bottom: 10px; font-size: 1.8rem; }
+
+        .score-board {
+            font-size: 1.2rem;
+            font-weight: bold;
+            color: var(--accent-color);
+            margin-bottom: 20px;
+        }
+
+        #word-display {
+            font-size: 3.5rem;
+            font-weight: bold;
+            color: #333;
+            margin: 20px 0;
+            padding: 20px;
+            background: #fff9c4;
+            border-radius: 15px;
+            min-height: 120px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            transition: transform 0.3s ease;
+            line-height: 1.5;
+        }
+
+        .controls {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 12px;
+        }
+
+        .sub-controls {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+        }
+
+        button {
+            padding: 12px 20px;
+            font-size: 1.1rem;
+            border: none;
+            border-radius: 50px;
+            cursor: pointer;
+            transition: all 0.2s;
+            font-weight: bold;
+            color: white;
+            box-shadow: 0 4px 0 rgba(0,0,0,0.1);
+        }
+
+        button:active { transform: translateY(3px); box-shadow: none; }
+
+        #start-btn { background-color: var(--primary-color); }
+        #speak-btn { background-color: var(--secondary-color); display: none; }
+        #listen-btn { background-color: #9c27b0; display: none; }
+        #skip-btn { background-color: var(--skip-color); display: none; }
+
+        .status-area {
+            margin-top: 20px;
+            min-height: 60px;
+            font-size: 1.1rem;
+            font-weight: bold;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .success { color: var(--primary-color); animation: bounce 0.5s; }
+        .error { color: var(--error-color); }
+        .info { color: #555; }
+
+        @keyframes bounce {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-10px); }
+        }
+
+        .disabled { background-color: #ccc !important; cursor: not-allowed; }
+    </style>
+</head>
+<body>
+
+<div class="game-container">
+    <h1>مدرسة النطق الذكية 🏫</h1>
+    <div class="score-board">النقاط: <span id="score">0</span></div>
+    
+    <div id="word-display">مستعد؟</div>
+
+    <div class="controls">
+        <button id="start-btn" onclick="requestPermission()">ابدأ اللعب 🚀</button>
+        <button id="speak-btn" onmousedown="startSpeech()" onmouseup="stopSpeech()" ontouchstart="startSpeech()" ontouchend="stopSpeech()">اضغط وتحدث 🎙️</button>
+        
+        <div class="sub-controls">
+            <button id="listen-btn" onclick="playCurrentWord()">استمع 🔊</button>
+            <button id="skip-btn" onclick="skipWord()">تخطي ⏭️</button>
+        </div>
+    </div>
+
+    <div id="status" class="status-area"></div>
+</div>
+
+<script>
+    // القائمة المحدثة بالتشكيل
+    const words = ["يَكْنُسُ", "يَغْسِلُ", "يَسْتَيْقِظُ", "حَافِلَةٌ", "مَلَابِسٌ", "تِلْفَازٌ"];
+    let currentWordIndex = 0;
+    let score = 0;
+    let recognition;
+    let isGameActive = false;
+
+    // تهيئة Speech Recognition
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (SpeechRecognition) {
+        recognition = new SpeechRecognition();
+        recognition.lang = 'ar-SA';
+        recognition.interimResults = false;
+
+        recognition.onresult = (event) => {
+            const transcript = event.results[0][0].transcript.trim();
+            checkPronunciation(transcript);
+        };
+    }
+
+    // وظيفة إزالة الحركات للمقارنة البرمجية العادلة
+    function stripHarakat(text) {
+        return text.replace(/[\u064B-\u0652]/g, "");
+    }
+
+    async function requestPermission() {
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            stream.getTracks().forEach(track => track.stop());
+            startGame();
+        } catch (err) {
+            showStatus("يجب السماح باستخدام الميكروفون للعب", "error");
+            document.getElementById('start-btn').classList.add('disabled');
+            document.getElementById('start-btn').disabled = true;
+        }
+    }
+
+    function startGame() {
+        isGameActive = true;
+        document.getElementById('start-btn').style.display = 'none';
+        document.getElementById('speak-btn').style.display = 'block';
+        document.getElementById('listen-btn').style.display = 'block';
+        document.getElementById('skip-btn').style.display = 'block';
+        updateWord();
+        showStatus("انطلق! انطق الكلمة المكتوبة", "info");
+    }
+
+    function updateWord() {
+        const wordDisplay = document.getElementById('word-display');
+        wordDisplay.innerText = words[currentWordIndex];
+    }
+
+    function skipWord() {
+        if (!isGameActive) return;
+        currentWordIndex = (currentWordIndex + 1) % words.length;
+        updateWord();
+        showStatus("تم التخطي، حاول مع الكلمة الجديدة", "info");
+    }
+
+    function playCurrentWord() {
+        const utterance = new SpeechSynthesisUtterance(stripHarakat(words[currentWordIndex]));
+        utterance.lang = 'ar-SA';
+        window.speechSynthesis.speak(utterance);
+    }
+
+    function startSpeech() {
+        if (!isGameActive) return;
+        try { recognition.start(); showStatus("أنا أسمعك الآن...", "info"); } catch (e) {}
+    }
+
+    function stopSpeech() {
+        if (!isGameActive) return;
+        recognition.stop();
+    }
+
+    function checkPronunciation(transcript) {
+        const targetClean = stripHarakat(words[currentWordIndex]);
+        const inputClean = stripHarakat(transcript);
+
+        if (inputClean === targetClean || inputClean.includes(targetClean)) {
+            playEffect(true);
+            score++;
+            document.getElementById('score').innerText = score;
+            showStatus("أحسنت! نطق ممتاز ✨", "success");
+            
+            setTimeout(() => {
+                currentWordIndex = (currentWordIndex + 1) % words.length;
+                updateWord();
+                showStatus("الكلمة التالية..", "info");
+            }, 1200);
+        } else {
+            playEffect(false);
+            showStatus(`سمعتك تقول "${transcript}"، حاول ثانية`, "error");
+        }
+    }
+
+    function showStatus(msg, type) {
+        const statusDiv = document.getElementById('status');
+        statusDiv.innerText = msg;
+        statusDiv.className = "status-area " + type;
+    }
+
+    function playEffect(isCorrect) {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.frequency.setValueAtTime(isCorrect ? 600 : 200, ctx.currentTime);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        gain.gain.setValueAtTime(0.1, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.4);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.4);
+    }
+</script>
+
+</body>
+</html>
